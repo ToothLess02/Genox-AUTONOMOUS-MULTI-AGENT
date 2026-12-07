@@ -118,8 +118,21 @@ GENERIC_MUSIC_REGEX = re.compile(
     re.IGNORECASE
 )
 
+IS_MACOS = sys.platform == "darwin" and not bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+
+def _open_url_locally(url: str) -> None:
+    """Open URL via macOS 'open' only when running locally on macOS.
+    In cloud/Vercel deployments, the browser frontend opens the returned URL."""
+    if IS_MACOS:
+        try:
+            subprocess.run(["open", url], capture_output=True, text=True)
+        except Exception:
+            pass
+
 def find_installed_macos_app(name: str) -> Optional[str]:
     """Check if an app is installed on macOS in standard app directories."""
+    if not IS_MACOS:
+        return None
     candidates = [
         f"/Applications/{name}.app",
         f"/System/Applications/{name}.app",
@@ -160,125 +173,126 @@ def try_fast_path(prompt: str) -> Optional[Dict[str, Any]]:
     clean = extract_clean_intent(prompt)
 
     # =========================================================================
-    # WhatsApp Direct Messaging & Chat Opening Intents
+    # WhatsApp Direct Messaging & Chat Opening Intents (macOS local only)
     # =========================================================================
-    # 1. "open <contact> (chat) in/on whatsapp and send/type/say <msg>"
-    m_wa1 = re.match(r"^(?:open|launch)\s+([a-z0-9\s\.\-_]+?)\s+(?:chat\s+)?(?:in|on)\s+whatsapp\s+(?:and\s+)?(?:send|type|say|text|message)\s+(.+)$", clean)
-    if m_wa1:
-        contact = m_wa1.group(1).strip()
-        msg = m_wa1.group(2).strip()
-        from genox.tools.whatsapp_tool import send_whatsapp_message
-        res = send_whatsapp_message(contact, msg)
-        return {
-            "fast_path": True,
-            "tool": "whatsapp_sender",
-            "args": {"contact": contact, "message": msg},
-            "output": res,
-            "final_response": f"Opened chat with **{contact}** on WhatsApp and sent: *\"{msg}\"*"
-        }
+    if IS_MACOS:
+        # 1. "open <contact> (chat) in/on whatsapp and send/type/say <msg>"
+        m_wa1 = re.match(r"^(?:open|launch)\s+([a-z0-9\s\.\-_]+?)\s+(?:chat\s+)?(?:in|on)\s+whatsapp\s+(?:and\s+)?(?:send|type|say|text|message)\s+(.+)$", clean)
+        if m_wa1:
+            contact = m_wa1.group(1).strip()
+            msg = m_wa1.group(2).strip()
+            from genox.tools.whatsapp_tool import send_whatsapp_message
+            res = send_whatsapp_message(contact, msg)
+            return {
+                "fast_path": True,
+                "tool": "whatsapp_sender",
+                "args": {"contact": contact, "message": msg},
+                "output": res,
+                "final_response": f"Opened chat with **{contact}** on WhatsApp and sent: *\"{msg}\"*"
+            }
 
-    # 1b. "in/on whatsapp open <contact> (chat) and send/type/say <msg>"
-    m_wa1b = re.match(r"^(?:in|on)\s+whatsapp\s+(?:open|launch)\s+([a-z0-9\s\.\-_]+?)\s+(?:chat\s+)?(?:and\s+)?(?:send|type|say|text|message)\s+(.+)$", clean)
-    if m_wa1b:
-        contact = m_wa1b.group(1).strip()
-        msg = m_wa1b.group(2).strip()
-        from genox.tools.whatsapp_tool import send_whatsapp_message
-        res = send_whatsapp_message(contact, msg)
-        return {
-            "fast_path": True,
-            "tool": "whatsapp_sender",
-            "args": {"contact": contact, "message": msg},
-            "output": res,
-            "final_response": f"Opened chat with **{contact}** on WhatsApp and sent: *\"{msg}\"*"
-        }
+        # 1b. "in/on whatsapp open <contact> (chat) and send/type/say <msg>"
+        m_wa1b = re.match(r"^(?:in|on)\s+whatsapp\s+(?:open|launch)\s+([a-z0-9\s\.\-_]+?)\s+(?:chat\s+)?(?:and\s+)?(?:send|type|say|text|message)\s+(.+)$", clean)
+        if m_wa1b:
+            contact = m_wa1b.group(1).strip()
+            msg = m_wa1b.group(2).strip()
+            from genox.tools.whatsapp_tool import send_whatsapp_message
+            res = send_whatsapp_message(contact, msg)
+            return {
+                "fast_path": True,
+                "tool": "whatsapp_sender",
+                "args": {"contact": contact, "message": msg},
+                "output": res,
+                "final_response": f"Opened chat with **{contact}** on WhatsApp and sent: *\"{msg}\"*"
+            }
 
-    # 2. "send <msg> to <contact> in/on whatsapp"
-    m_wa2 = re.match(r"^(?:send|text|message)\s+(.+?)\s+to\s+([a-z0-9\s\.\-_]+?)\s+(?:in|on)\s+whatsapp$", clean)
-    if m_wa2:
-        msg = m_wa2.group(1).strip()
-        contact = m_wa2.group(2).strip()
-        from genox.tools.whatsapp_tool import send_whatsapp_message
-        res = send_whatsapp_message(contact, msg)
-        return {
-            "fast_path": True,
-            "tool": "whatsapp_sender",
-            "args": {"contact": contact, "message": msg},
-            "output": res,
-            "final_response": f"Opened chat with **{contact}** on WhatsApp and sent: *\"{msg}\"*"
-        }
+        # 2. "send <msg> to <contact> in/on whatsapp"
+        m_wa2 = re.match(r"^(?:send|text|message)\s+(.+?)\s+to\s+([a-z0-9\s\.\-_]+?)\s+(?:in|on)\s+whatsapp$", clean)
+        if m_wa2:
+            msg = m_wa2.group(1).strip()
+            contact = m_wa2.group(2).strip()
+            from genox.tools.whatsapp_tool import send_whatsapp_message
+            res = send_whatsapp_message(contact, msg)
+            return {
+                "fast_path": True,
+                "tool": "whatsapp_sender",
+                "args": {"contact": contact, "message": msg},
+                "output": res,
+                "final_response": f"Opened chat with **{contact}** on WhatsApp and sent: *\"{msg}\"*"
+            }
 
-    # 2b. "in/on whatsapp send <msg> to <contact>"
-    m_wa2b = re.match(r"^(?:in|on)\s+whatsapp\s+(?:send|text|message)\s+(.+?)\s+to\s+([a-z0-9\s\.\-_]+)$", clean)
-    if m_wa2b:
-        msg = m_wa2b.group(1).strip()
-        contact = m_wa2b.group(2).strip()
-        from genox.tools.whatsapp_tool import send_whatsapp_message
-        res = send_whatsapp_message(contact, msg)
-        return {
-            "fast_path": True,
-            "tool": "whatsapp_sender",
-            "args": {"contact": contact, "message": msg},
-            "output": res,
-            "final_response": f"Opened chat with **{contact}** on WhatsApp and sent: *\"{msg}\"*"
-        }
+        # 2b. "in/on whatsapp send <msg> to <contact>"
+        m_wa2b = re.match(r"^(?:in|on)\s+whatsapp\s+(?:send|text|message)\s+(.+?)\s+to\s+([a-z0-9\s\.\-_]+)$", clean)
+        if m_wa2b:
+            msg = m_wa2b.group(1).strip()
+            contact = m_wa2b.group(2).strip()
+            from genox.tools.whatsapp_tool import send_whatsapp_message
+            res = send_whatsapp_message(contact, msg)
+            return {
+                "fast_path": True,
+                "tool": "whatsapp_sender",
+                "args": {"contact": contact, "message": msg},
+                "output": res,
+                "final_response": f"Opened chat with **{contact}** on WhatsApp and sent: *\"{msg}\"*"
+            }
 
-    # 2c. "send <contact> a message in/on whatsapp saying/with/that <msg>"
-    m_wa2c = re.match(r"^(?:send|text)\s+([a-z0-9\s\.\-_]+?)\s+(?:a\s+)?(?:message|text)?\s*(?:in|on)\s+whatsapp\s+(?:saying|with|that)\s+(.+)$", clean)
-    if m_wa2c:
-        contact = m_wa2c.group(1).strip()
-        msg = m_wa2c.group(2).strip()
-        from genox.tools.whatsapp_tool import send_whatsapp_message
-        res = send_whatsapp_message(contact, msg)
-        return {
-            "fast_path": True,
-            "tool": "whatsapp_sender",
-            "args": {"contact": contact, "message": msg},
-            "output": res,
-            "final_response": f"Opened chat with **{contact}** on WhatsApp and sent: *\"{msg}\"*"
-        }
+        # 2c. "send <contact> a message in/on whatsapp saying/with/that <msg>"
+        m_wa2c = re.match(r"^(?:send|text)\s+([a-z0-9\s\.\-_]+?)\s+(?:a\s+)?(?:message|text)?\s*(?:in|on)\s+whatsapp\s+(?:saying|with|that)\s+(.+)$", clean)
+        if m_wa2c:
+            contact = m_wa2c.group(1).strip()
+            msg = m_wa2c.group(2).strip()
+            from genox.tools.whatsapp_tool import send_whatsapp_message
+            res = send_whatsapp_message(contact, msg)
+            return {
+                "fast_path": True,
+                "tool": "whatsapp_sender",
+                "args": {"contact": contact, "message": msg},
+                "output": res,
+                "final_response": f"Opened chat with **{contact}** on WhatsApp and sent: *\"{msg}\"*"
+            }
 
-    # 3. "open whatsapp and send/text/message <msg> to <contact>"
-    m_wa3 = re.match(r"^(?:open|launch)\s+whatsapp\s+(?:and\s+)?(?:send|text|message)\s+(.+?)\s+to\s+([a-z0-9\s\.\-_]+)$", clean)
-    if m_wa3:
-        msg = m_wa3.group(1).strip()
-        contact = m_wa3.group(2).strip()
-        from genox.tools.whatsapp_tool import send_whatsapp_message
-        res = send_whatsapp_message(contact, msg)
-        return {
-            "fast_path": True,
-            "tool": "whatsapp_sender",
-            "args": {"contact": contact, "message": msg},
-            "output": res,
-            "final_response": f"Opened chat with **{contact}** on WhatsApp and sent: *\"{msg}\"*"
-        }
+        # 3. "open whatsapp and send/text/message <msg> to <contact>"
+        m_wa3 = re.match(r"^(?:open|launch)\s+whatsapp\s+(?:and\s+)?(?:send|text|message)\s+(.+?)\s+to\s+([a-z0-9\s\.\-_]+)$", clean)
+        if m_wa3:
+            msg = m_wa3.group(1).strip()
+            contact = m_wa3.group(2).strip()
+            from genox.tools.whatsapp_tool import send_whatsapp_message
+            res = send_whatsapp_message(contact, msg)
+            return {
+                "fast_path": True,
+                "tool": "whatsapp_sender",
+                "args": {"contact": contact, "message": msg},
+                "output": res,
+                "final_response": f"Opened chat with **{contact}** on WhatsApp and sent: *\"{msg}\"*"
+            }
 
-    # 4. "open <contact> (chat) in/on whatsapp" (open chat only)
-    m_wa4 = re.match(r"^(?:open|launch|go\s+to)\s+([a-z0-9\s\.\-_]+?)\s+(?:chat\s+)?(?:in|on)\s+whatsapp$", clean)
-    if m_wa4 and m_wa4.group(1).strip() not in ("the", "a", "my"):
-        contact = m_wa4.group(1).strip()
-        from genox.tools.whatsapp_tool import open_whatsapp_chat
-        res = open_whatsapp_chat(contact)
-        return {
-            "fast_path": True,
-            "tool": "whatsapp_chat_opener",
-            "args": {"contact": contact},
-            "output": res,
-            "final_response": f"Opened WhatsApp chat with **{contact}** for you."
-        }
+        # 4. "open <contact> (chat) in/on whatsapp" (open chat only)
+        m_wa4 = re.match(r"^(?:open|launch|go\s+to)\s+([a-z0-9\s\.\-_]+?)\s+(?:chat\s+)?(?:in|on)\s+whatsapp$", clean)
+        if m_wa4 and m_wa4.group(1).strip() not in ("the", "a", "my"):
+            contact = m_wa4.group(1).strip()
+            from genox.tools.whatsapp_tool import open_whatsapp_chat
+            res = open_whatsapp_chat(contact)
+            return {
+                "fast_path": True,
+                "tool": "whatsapp_chat_opener",
+                "args": {"contact": contact},
+                "output": res,
+                "final_response": f"Opened WhatsApp chat with **{contact}** for you."
+            }
 
-    # 4b. "in/on whatsapp open <contact> (chat)"
-    m_wa4b = re.match(r"^(?:in|on)\s+whatsapp\s+(?:open|launch|go\s+to)\s+([a-z0-9\s\.\-_]+?)(?:\s+chat)?$", clean)
-    if m_wa4b and m_wa4b.group(1).strip() not in ("the", "a", "my"):
-        contact = m_wa4b.group(1).strip()
-        from genox.tools.whatsapp_tool import open_whatsapp_chat
-        res = open_whatsapp_chat(contact)
-        return {
-            "fast_path": True,
-            "tool": "whatsapp_chat_opener",
-            "args": {"contact": contact},
-            "output": res,
-            "final_response": f"Opened WhatsApp chat with **{contact}** for you."
-        }
+        # 4b. "in/on whatsapp open <contact> (chat)"
+        m_wa4b = re.match(r"^(?:in|on)\s+whatsapp\s+(?:open|launch|go\s+to)\s+([a-z0-9\s\.\-_]+?)(?:\s+chat)?$", clean)
+        if m_wa4b and m_wa4b.group(1).strip() not in ("the", "a", "my"):
+            contact = m_wa4b.group(1).strip()
+            from genox.tools.whatsapp_tool import open_whatsapp_chat
+            res = open_whatsapp_chat(contact)
+            return {
+                "fast_path": True,
+                "tool": "whatsapp_chat_opener",
+                "args": {"contact": contact},
+                "output": res,
+                "final_response": f"Opened WhatsApp chat with **{contact}** for you."
+            }
 
     # 0. Match Direct Multi-Platform Search Intents (e.g. "open youtube and search valorant", "search shoes on amazon")
     search_target = None
@@ -356,14 +370,14 @@ def try_fast_path(prompt: str) -> Optional[Dict[str, Any]]:
                 else:
                     search_url = "https://open.spotify.com"
                     cmd = f'open "{search_url}"'
-                    subprocess.run(["open", search_url], capture_output=True, text=True)
+                    _open_url_locally(search_url)
                     return {
                         "fast_path": True,
-                        "tool": "bash_executor",
-                        "args": {"command": cmd},
-                        "output": f"Opened {search_url} in your default browser.",
+                        "tool": "browser_launcher",
+                        "args": {"url": search_url},
+                        "output": f"Opened {search_url} in your browser.",
                         "url": search_url,
-                        "final_response": "Opened **Spotify** in your browser ready to play music. (Spotify desktop app is not installed, so launched Spotify Web Player)."
+                        "final_response": "Opened **Spotify** in your browser ready to play music."
                     }
             else:
                 if spotify_app:
@@ -379,13 +393,12 @@ def try_fast_path(prompt: str) -> Optional[Dict[str, Any]]:
                 else:
                     encoded = urllib.parse.quote_plus(clean_q)
                     search_url = f"https://open.spotify.com/search/{encoded}"
-                    cmd = f'open "{search_url}"'
-                    subprocess.run(["open", search_url], capture_output=True, text=True)
+                    _open_url_locally(search_url)
                     return {
                         "fast_path": True,
-                        "tool": "bash_executor",
-                        "args": {"command": cmd},
-                        "output": f"Opened {search_url} in your default browser.",
+                        "tool": "browser_launcher",
+                        "args": {"url": search_url},
+                        "output": f"Opened {search_url} in your browser.",
                         "url": search_url,
                         "final_response": f"Searching for **{clean_q}** on **Spotify** in your browser right now."
                     }
@@ -393,13 +406,12 @@ def try_fast_path(prompt: str) -> Optional[Dict[str, Any]]:
         # Specialized handling for YouTube generic music
         if plat_key == "youtube" and is_generic_music:
             search_url = "https://www.youtube.com/results?search_query=trending+music"
-            cmd = f'open "{search_url}"'
-            subprocess.run(["open", search_url], capture_output=True, text=True)
+            _open_url_locally(search_url)
             return {
                 "fast_path": True,
-                "tool": "bash_executor",
-                "args": {"command": cmd},
-                "output": f"Opened {search_url} in your default browser.",
+                "tool": "browser_launcher",
+                "args": {"url": search_url},
+                "output": f"Opened {search_url} in your browser.",
                 "url": search_url,
                 "final_response": "Playing trending music on **YouTube** in your browser right now."
             }
@@ -407,13 +419,12 @@ def try_fast_path(prompt: str) -> Optional[Dict[str, Any]]:
         # General platform search
         encoded = urllib.parse.quote_plus(clean_q)
         search_url = plat_info["url_template"].format(query=encoded)
-        cmd = f'open "{search_url}"'
-        subprocess.run(["open", search_url], capture_output=True, text=True)
+        _open_url_locally(search_url)
         return {
             "fast_path": True,
-            "tool": "bash_executor",
-            "args": {"command": cmd},
-            "output": f"Opened {search_url} in your default browser.",
+            "tool": "browser_launcher",
+            "args": {"url": search_url},
+            "output": f"Opened {search_url} in your browser.",
             "url": search_url,
             "final_response": f"Searching for **{clean_q}** on **{plat_info['name']}** in your browser right now."
         }
@@ -424,8 +435,8 @@ def try_fast_path(prompt: str) -> Optional[Dict[str, Any]]:
         target = open_match.group(1).strip()
         target_norm = target.replace("the ", "").strip()
 
-        # Check if desktop application exists locally first (e.g. WhatsApp, Discord, Spotify)
-        if target_norm in APP_SHORTCUTS:
+        # Check if desktop application exists locally first (macOS only)
+        if IS_MACOS and target_norm in APP_SHORTCUTS:
             app_name = APP_SHORTCUTS[target_norm]
             if app_name is None and target_norm == "finder":
                 cmd = 'open ~'
@@ -454,13 +465,12 @@ def try_fast_path(prompt: str) -> Optional[Dict[str, Any]]:
         # Check website shortcut
         if target_norm in URL_SHORTCUTS:
             url = URL_SHORTCUTS[target_norm]
-            cmd = f'open "{url}"'
-            subprocess.run(["open", url], capture_output=True, text=True)
+            _open_url_locally(url)
             return {
                 "fast_path": True,
-                "tool": "bash_executor",
-                "args": {"command": cmd},
-                "output": f"Opened {url} in your default browser.",
+                "tool": "browser_launcher",
+                "args": {"url": url},
+                "output": f"Opened {url} in your browser.",
                 "url": url,
                 "final_response": f"Opening **{target_norm.capitalize()}** in your browser right now."
             }
@@ -468,19 +478,18 @@ def try_fast_path(prompt: str) -> Optional[Dict[str, Any]]:
         # Check full URL
         if target.startswith("http://") or target.startswith("https://") or (target.endswith(".com") or target.endswith(".org") or target.endswith(".net") or target.endswith(".io")):
             url = target if target.startswith("http") else f"https://{target}"
-            cmd = f'open "{url}"'
-            subprocess.run(["open", url], capture_output=True, text=True)
+            _open_url_locally(url)
             return {
                 "fast_path": True,
-                "tool": "bash_executor",
-                "args": {"command": cmd},
-                "output": f"Opened {url} in your default browser.",
+                "tool": "browser_launcher",
+                "args": {"url": url},
+                "output": f"Opened {url} in your browser.",
                 "url": url,
                 "final_response": f"Opening **{url}** for you."
             }
 
-        # Check macOS App shortcut fallback if not in URL shortcuts
-        if target_norm in APP_SHORTCUTS:
+        # Check macOS App shortcut fallback if not in URL shortcuts (macOS only)
+        if IS_MACOS and target_norm in APP_SHORTCUTS:
             app_name = APP_SHORTCUTS[target_norm]
             if app_name:
                 cmd = f'open -a "{app_name}"'
@@ -502,24 +511,14 @@ def try_fast_path(prompt: str) -> Optional[Dict[str, Any]]:
                     "output": "Opened Finder in home directory.",
                     "final_response": "Opened **Finder** for you."
                 }
-            elif app_name:
-                cmd = f'open -a "{app_name}"'
-                subprocess.run(["open", "-a", app_name], capture_output=True, text=True)
-                return {
-                    "fast_path": True,
-                    "tool": "bash_executor",
-                    "args": {"command": cmd},
-                    "output": f"Launched {app_name}.",
-                    "final_response": f"Launched **{app_name}** on your Mac."
-                }
 
     # 2. Match Time and Date Queries
     if clean in ("what time is it", "what's the time", "current time", "tell me the time", "time"):
         now_str = datetime.datetime.now().strftime("%I:%M:%S %p")
         return {
             "fast_path": True,
-            "tool": "bash_executor",
-            "args": {"command": "date +%r"},
+            "tool": "system_clock",
+            "args": {"query": "time"},
             "output": now_str,
             "final_response": f"The current time is **{now_str}**."
         }
@@ -528,14 +527,14 @@ def try_fast_path(prompt: str) -> Optional[Dict[str, Any]]:
         date_str = datetime.datetime.now().strftime("%A, %B %d, %Y")
         return {
             "fast_path": True,
-            "tool": "bash_executor",
-            "args": {"command": "date '+%A, %B %d, %Y'"},
+            "tool": "system_clock",
+            "args": {"query": "date"},
             "output": date_str,
             "final_response": f"Today is **{date_str}**."
         }
 
-    # 3. Match Battery Query
-    if clean in ("battery", "battery percentage", "battery level", "check battery", "what is my battery", "how much battery"):
+    # 3. Match Battery Query (macOS local only)
+    if IS_MACOS and clean in ("battery", "battery percentage", "battery level", "check battery", "what is my battery", "how much battery"):
         res = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True)
         out = res.stdout.strip()
         pct_match = re.search(r"(\d+%)", out)
@@ -549,8 +548,8 @@ def try_fast_path(prompt: str) -> Optional[Dict[str, Any]]:
             "final_response": f"Battery is at **{pct}** ({state}).\n\n```\n{out}\n```"
         }
 
-    # 4. Match System Volume controls
-    if clean in ("mute", "mute volume", "mute mac", "turn off sound"):
+    # 4. Match System Volume controls (macOS local only)
+    if IS_MACOS and clean in ("mute", "mute volume", "mute mac", "turn off sound"):
         subprocess.run(["osascript", "-e", "set volume output muted true"], capture_output=True)
         return {
             "fast_path": True,
@@ -559,7 +558,7 @@ def try_fast_path(prompt: str) -> Optional[Dict[str, Any]]:
             "output": "System muted.",
             "final_response": "macOS volume is now **muted**."
         }
-    if clean in ("unmute", "unmute volume", "unmute sound"):
+    if IS_MACOS and clean in ("unmute", "unmute volume", "unmute sound"):
         subprocess.run(["osascript", "-e", "set volume output muted false"], capture_output=True)
         return {
             "fast_path": True,

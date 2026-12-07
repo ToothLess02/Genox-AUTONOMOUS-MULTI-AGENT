@@ -1,0 +1,16 @@
+.venv
+.git
+.env
+.DS_Store
+__pycache__
+*.pyc
+workspace
+scripts
+*.docx
+GENOX_BTECH_PROJECT_REPORT_80_PAGES.md
+PROJECT_SYNOPSIS.md
+srm_logo.jpg
+srm_logo.png
+genox_memory.db
+*.db
+*.log

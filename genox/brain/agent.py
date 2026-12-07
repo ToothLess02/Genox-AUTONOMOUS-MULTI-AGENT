@@ -14,7 +14,7 @@ from genox.brain.fast_path import try_fast_path
 class GenoxAgent:
     def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
         self.api_key = api_key or os.getenv("GEMINI_API_KEY", "").strip()
-        self.model_name = model or os.getenv("GENOX_MODEL", "gemini-3.5-flash").strip()
+        self.model_name = model or os.getenv("GENOX_MODEL", GENOX_MODEL).strip()
         self.client = None
         if self.api_key:
             self._init_client()
@@ -134,7 +134,7 @@ class GenoxAgent:
             instrumented_tools.append(make_wrapper())
 
         # 3. Model candidate fallback list (optimized for free-tier quota)
-        model_candidates = [self.model_name, "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite-preview"]
+        model_candidates = [self.model_name, "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-3.1-flash-lite-preview"]
         seen_models = set()
         chosen_model = None
         last_error = None

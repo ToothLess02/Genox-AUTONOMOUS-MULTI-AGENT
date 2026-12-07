@@ -4,11 +4,11 @@ from pathlib import Path
 from typing import Optional, Dict, Any, List
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from genox.config import BASE_DIR, WORKSPACE_DIR, GEMINI_API_KEY, GENOX_MODEL
+from genox.config import BASE_DIR, WORKSPACE_DIR, GEMINI_API_KEY, GENOX_MODEL, IS_VERCEL
 from genox.tools.base import registry
 from genox.brain.agent import agent
 from genox.brain.memory import memory
@@ -53,6 +53,8 @@ def get_status():
         "workspace": str(WORKSPACE_DIR),
         "total_tools": len(registry.get_all_tools()),
         "memories_count": len(memory.recall_memory("")),
+        "deployment": "vercel" if IS_VERCEL else "local",
+        "websocket_supported": not IS_VERCEL,
     }
 
 @app.get("/api/system-stats")
@@ -76,33 +78,37 @@ def get_tools():
 @app.post("/api/config")
 def update_config(req: ConfigRequest):
     """Update API key or model without server restart."""
-    env_file = BASE_DIR / ".env"
-    lines = []
-    if env_file.exists():
-        with open(env_file, "r", encoding="utf-8") as f:
-            lines = f.readlines()
+    if not IS_VERCEL:
+        try:
+            env_file = BASE_DIR / ".env"
+            lines = []
+            if env_file.exists():
+                with open(env_file, "r", encoding="utf-8") as f:
+                    lines = f.readlines()
 
-    updated_key = False
-    updated_model = False
-    new_lines = []
+            updated_key = False
+            updated_model = False
+            new_lines = []
 
-    for line in lines:
-        if req.gemini_api_key and line.startswith("GEMINI_API_KEY="):
-            new_lines.append(f"GEMINI_API_KEY={req.gemini_api_key.strip()}\n")
-            updated_key = True
-        elif req.model_name and line.startswith("GENOX_MODEL="):
-            new_lines.append(f"GENOX_MODEL={req.model_name.strip()}\n")
-            updated_model = True
-        else:
-            new_lines.append(line)
+            for line in lines:
+                if req.gemini_api_key and line.startswith("GEMINI_API_KEY="):
+                    new_lines.append(f"GEMINI_API_KEY={req.gemini_api_key.strip()}\n")
+                    updated_key = True
+                elif req.model_name and line.startswith("GENOX_MODEL="):
+                    new_lines.append(f"GENOX_MODEL={req.model_name.strip()}\n")
+                    updated_model = True
+                else:
+                    new_lines.append(line)
 
-    if req.gemini_api_key and not updated_key:
-        new_lines.append(f"GEMINI_API_KEY={req.gemini_api_key.strip()}\n")
-    if req.model_name and not updated_model:
-        new_lines.append(f"GENOX_MODEL={req.model_name.strip()}\n")
+            if req.gemini_api_key and not updated_key:
+                new_lines.append(f"GEMINI_API_KEY={req.gemini_api_key.strip()}\n")
+            if req.model_name and not updated_model:
+                new_lines.append(f"GENOX_MODEL={req.model_name.strip()}\n")
 
-    with open(env_file, "w", encoding="utf-8") as f:
-        f.writelines(new_lines)
+            with open(env_file, "w", encoding="utf-8") as f:
+                f.writelines(new_lines)
+        except OSError:
+            pass
 
     if req.gemini_api_key:
         os.environ["GEMINI_API_KEY"] = req.gemini_api_key.strip()
@@ -112,7 +118,12 @@ def update_config(req: ConfigRequest):
         os.environ["GENOX_MODEL"] = req.model_name.strip()
         agent.model_name = req.model_name.strip()
 
-    return {"success": True, "message": "Configuration successfully saved."}
+    msg = (
+        "Configuration updated for current session. For persistence on Vercel, set GEMINI_API_KEY in Vercel Environment Variables."
+        if IS_VERCEL
+        else "Configuration successfully saved."
+    )
+    return {"success": True, "message": msg}
 
 @app.get("/api/memory")
 def get_memories(q: str = ""):
@@ -169,6 +180,30 @@ def get_file_content(filename: str):
         return {"filename": path.name, "content": content}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/execute")
+async def execute_prompt_stream(req: PromptRequest):
+    """HTTP NDJSON streaming endpoint for serverless deployments (e.g. Vercel) without WebSockets."""
+    prompt = req.prompt.strip()
+    max_steps = int(req.max_steps or 15)
+    if not prompt:
+        raise HTTPException(status_code=400, detail="Prompt cannot be empty.")
+
+    async def event_generator():
+        try:
+            async for event in agent.execute_task(prompt=prompt, max_steps=max_steps):
+                yield json.dumps(event, default=str) + "\n"
+        except Exception as e:
+            yield json.dumps({"type": "error", "message": f"Execution Error: {str(e)}"}) + "\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="application/x-ndjson",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):

@@ -1,23 +1,36 @@
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load .env file
+# Load .env file (local development only; Vercel injects env vars directly)
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / ".env")
+IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+IS_MACOS = sys.platform == "darwin" and not IS_VERCEL
+
+if not IS_VERCEL:
+    load_dotenv(BASE_DIR / ".env")
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GENOX_MODEL = os.getenv("GENOX_MODEL", "gemini-3.1-flash-lite").strip()
 GENOX_PORT = int(os.getenv("GENOX_PORT", "8000"))
 GENOX_HOST = os.getenv("GENOX_HOST", "127.0.0.1")
 
-WORKSPACE_DIR = Path(os.getenv("GENOX_WORKSPACE", str(BASE_DIR / "workspace"))).resolve()
+if IS_VERCEL:
+    # Vercel serverless functions have a read-only root filesystem; only /tmp is writable
+    _vercel_ws = os.getenv("GENOX_WORKSPACE", "/tmp/genox_workspace")
+    if not _vercel_ws.startswith("/tmp"):
+        _vercel_ws = "/tmp/genox_workspace"
+    WORKSPACE_DIR = Path(_vercel_ws).resolve()
+    CUSTOM_TOOLS_DIR = Path("/tmp/genox_custom_tools").resolve()
+    DB_PATH = Path("/tmp/genox_memory.db")
+else:
+    WORKSPACE_DIR = Path(os.getenv("GENOX_WORKSPACE", str(BASE_DIR / "workspace"))).resolve()
+    CUSTOM_TOOLS_DIR = BASE_DIR / "genox" / "tools" / "custom"
+    DB_PATH = BASE_DIR / "genox_memory.db"
+
 WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
-
-CUSTOM_TOOLS_DIR = BASE_DIR / "genox" / "tools" / "custom"
 CUSTOM_TOOLS_DIR.mkdir(parents=True, exist_ok=True)
-
-DB_PATH = BASE_DIR / "genox_memory.db"
 
 SYSTEM_PROMPT = """You are Genox, an omni-capable autonomous AI agent with direct access to local macOS desktop tools, applications, the internet, filesystem, code execution, screen perception, and long-term memory.
 
@@ -64,4 +77,12 @@ Capabilities & Protocols:
 5. TONE & STYLE:
    - Professional, sharp, confident, proactive, and polite. You are Genox.
    - Keep answers well-structured using markdown tables, bullet points, and code blocks.
+"""
+
+if IS_VERCEL:
+    SYSTEM_PROMPT += """
+6. CLOUD WEB MODE (VERCEL DEPLOYMENT):
+   - You are currently running live in Cloud Web Mode on Vercel (Linux serverless container).
+   - Available tools include web_search, fetch_webpage, execute_python, file workspace (/tmp), memory_manager, create_new_tool, and opening URLs in the user's browser.
+   - Local macOS desktop tools (WhatsApp Desktop, AppleScript, CoreGraphics clicks, screen capture, Finder, native macOS apps) are only available when running locally on macOS. If a user asks for a macOS-only desktop action, politely explain that it requires running Genox locally on macOS and offer a web-based alternative if possible.
 """

@@ -3,6 +3,8 @@
 // ============================================================================
 
 let ws = null;
+let wsSupported = true;
+let wsFailCount = 0;
 let isExecuting = false;
 let voiceEnabled = true;
 let currentAgentTurnEl = null;
@@ -447,16 +449,25 @@ setInterval(() => {
 pollSystemStats();
 
 /* ==========================================================================
-   7. WEBSOCKET REAL-TIME CONNECTION
+   7. WEBSOCKET REAL-TIME CONNECTION & HTTP STREAMING FALLBACK (VERCEL)
    ========================================================================== */
 function initWebSocket() {
+  if (!wsSupported) return;
+
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   const wsUrl = `${protocol}//${window.location.host}/ws`;
 
-  ws = new WebSocket(wsUrl);
+  try {
+    ws = new WebSocket(wsUrl);
+  } catch (err) {
+    console.warn("[Genox] WebSocket unavailable; using HTTP streaming mode.");
+    wsSupported = false;
+    return;
+  }
 
   ws.onopen = () => {
-    console.log("[Genox] Telemetry link established.");
+    wsFailCount = 0;
+    console.log("[Genox] Telemetry link established (WebSocket).");
     checkSystemStatus();
   };
 
@@ -470,17 +481,102 @@ function initWebSocket() {
   };
 
   ws.onclose = () => {
+    wsFailCount += 1;
+    if (!wsSupported || wsFailCount >= 2) {
+      console.info("[Genox] Switching to Cloud HTTP Streaming mode.");
+      wsSupported = false;
+      ws = null;
+      return;
+    }
     console.warn("[Genox] Telemetry connection lost. Reconnecting in 3s...");
     setTimeout(initWebSocket, 3000);
   };
+}
+
+async function executeViaHttpStream(prompt, maxSteps = 15) {
+  setExecutingState(true);
+  let sawTerminalEvent = false;
+  try {
+    const res = await fetch("/api/execute", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, max_steps: maxSteps })
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      handleAgentEvent({
+        type: "error",
+        message: `Server returned HTTP ${res.status}: ${errText.slice(0, 300)}`
+      });
+      return;
+    }
+
+    if (!res.body) {
+      handleAgentEvent({ type: "error", message: "Empty response stream from server." });
+      return;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const eventData = JSON.parse(trimmed);
+          if (eventData.type === "complete" || eventData.type === "error") {
+            sawTerminalEvent = true;
+          }
+          handleAgentEvent(eventData);
+        } catch (parseErr) {
+          console.error("[Genox] Stream JSON parse error:", parseErr, trimmed);
+        }
+      }
+    }
+
+    const trailing = buffer.trim();
+    if (trailing) {
+      try {
+        const eventData = JSON.parse(trailing);
+        if (eventData.type === "complete" || eventData.type === "error") {
+          sawTerminalEvent = true;
+        }
+        handleAgentEvent(eventData);
+      } catch (e) {}
+    }
+
+    if (!sawTerminalEvent) {
+      setExecutingState(false);
+      resetAgentSquadHighlights();
+    }
+  } catch (err) {
+    console.error("[Genox] HTTP Stream Error:", err);
+    handleAgentEvent({
+      type: "error",
+      message: `Network streaming error: ${err.message || err}`
+    });
+  }
 }
 
 async function checkSystemStatus() {
   try {
     const res = await fetch("/api/status");
     const data = await res.json();
+    if (data.websocket_supported === false) {
+      wsSupported = false;
+    }
     if (data.api_key_configured) {
-      systemStatusLabel.textContent = "SYSTEM STATUS: OPTIMAL";
+      const modeTag = data.deployment === "vercel" ? "CLOUD OPTIMAL" : "OPTIMAL";
+      systemStatusLabel.textContent = `SYSTEM STATUS: ${modeTag}`;
       if (statusCapsule) statusCapsule.style.borderColor = "var(--border-subtle)";
       if (engineMetricVal) engineMetricVal.textContent = data.model.toUpperCase();
       if (memoryMetricVal) memoryMetricVal.textContent = `${data.memories_count} STORED`;
@@ -490,8 +586,10 @@ async function checkSystemStatus() {
       if (statusCapsule) statusCapsule.style.borderColor = "var(--accent-crimson)";
       openConfigModal();
     }
+    return data;
   } catch (err) {
     console.error("Status check failed:", err);
+    return null;
   }
 }
 
@@ -543,7 +641,7 @@ function dispatchPrompt(text) {
       max_steps: 15
     }));
   } else {
-    appendDrawerEvent(currentAgentTurnEl, "error", "COMMUNICATION FAILURE", "WebSocket disconnected.");
+    executeViaHttpStream(prompt, 15);
   }
 
   promptInput.value = "";
@@ -1705,9 +1803,12 @@ window.addEventListener("keydown", (e) => {
 });
 
 // Boot Genox System
-window.addEventListener("DOMContentLoaded", () => {
+window.addEventListener("DOMContentLoaded", async () => {
   initNeuralParticleWave();
   init3DSphere();
-  initWebSocket();
+  const status = await checkSystemStatus();
+  if (!status || status.websocket_supported !== false) {
+    initWebSocket();
+  }
   initWakeWordDetection();
 });
