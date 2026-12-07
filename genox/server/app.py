@@ -235,7 +235,27 @@ async def websocket_endpoint(websocket: WebSocket):
     except Exception as e:
         print(f"WebSocket Error: {e}")
 
-# Mount static web UI files
-web_dir = BASE_DIR / "web"
-if web_dir.exists():
-    app.mount("/", StaticFiles(directory=str(web_dir), html=True), name="static")
+# Resolve and mount static web UI files (supports both local web/ and Vercel public/)
+def _find_static_dir() -> Optional[Path]:
+    candidates = [
+        BASE_DIR / "web",
+        BASE_DIR / "public",
+        Path.cwd() / "web",
+        Path.cwd() / "public",
+    ]
+    for d in candidates:
+        if d.exists() and (d / "index.html").exists():
+            return d
+    return None
+
+STATIC_UI_DIR = _find_static_dir()
+
+@app.get("/")
+def serve_index():
+    """Serve the Genox Web Command Center dashboard."""
+    if STATIC_UI_DIR and (STATIC_UI_DIR / "index.html").exists():
+        return FileResponse(str(STATIC_UI_DIR / "index.html"))
+    return JSONResponse({"status": "running", "message": "Genox API is live. Visit /api/status for telemetry."})
+
+if STATIC_UI_DIR:
+    app.mount("/", StaticFiles(directory=str(STATIC_UI_DIR), html=True), name="static")
